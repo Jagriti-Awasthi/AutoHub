@@ -10,12 +10,13 @@
     "react-router-dom": "6.28.0",
     "bcryptjs": "^3.0.3",
     "connect-mongo": "^6.0.0",
-    "dotenv": "^17.4.2",
+    "dotenv": "^17.2.3",
     "express": "^5.2.1",
-    "express-rate-limit": "^8.7.6",
-    "express-session": "^1.19.0",
-    "helmet": "^9.0.0",
-    "mongoose": "^9.9.5"
+    "express-rate-limit": "^8.2.1",
+    "express-session": "^1.18.2",
+    "helmet": "^8.1.0",
+    "mongoose": "^9.0.0",
+    "mongodb": "^7.0.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "4.3.4",
