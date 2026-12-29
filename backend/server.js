@@ -115,8 +115,7 @@ function makeApp(store,adminHash,secret,production) {
   });
   return app;
 }
-
-async function start(){
+async function start(serverless = false){
   const {ADMIN_PASSWORD,MONGO_URI,SESSION_SECRET,NODE_ENV,PORT}=process.env;
   function requireSetting(ok,reason){
     if(!ok) {console.error('Configuration issue:',reason);throw Error('Invalid configuration')}
@@ -138,7 +137,11 @@ async function start(){
   }
   const store=MongoStore.create({client:mongoose.connection.getClient(),dbName:mongoose.connection.name});
   const app=makeApp(store,await bcrypt.hash(ADMIN_PASSWORD,12),SESSION_SECRET,NODE_ENV==='production');
-  return app.listen(PORT||5000,'0.0.0.0',()=>console.log('AutoHub ready'));
+  if (serverless) return app;
+
+return app.listen(PORT || 5000, '0.0.0.0', () => {
+  console.log('AutoHub ready');
+});
 }
 module.exports={makeApp,start};
 if(require.main===module) start().catch(err=>{console.error('Check environment and MongoDB connectivity:',err.name, String(err.code||'').replace(/[^A-Za-z0-9_]/g,'').slice(0,20));process.exit(1)});
