@@ -118,8 +118,17 @@ function makeApp(store,adminHash,secret,production) {
 
 async function start(){
   const {ADMIN_PASSWORD,MONGO_URI,SESSION_SECRET,NODE_ENV,PORT}=process.env;
-  if(!MONGO_URI||!validPassword(ADMIN_PASSWORD)||ADMIN_PASSWORD.length<16||!(SESSION_SECRET?.length>=32)) throw Error('Missing configuration');
-  await mongoose.connect(MONGO_URI,{serverSelectionTimeoutMS:15000});
+  function requireSetting(ok,reason){
+    if(!ok) {console.error('Configuration issue:',reason);throw Error('Invalid configuration')}
+  }
+  requireSetting(validPassword(ADMIN_PASSWORD)&&ADMIN_PASSWORD.length>=16,'ADMIN_PASSWORD needs 16 or more characters and at most 72 bytes');
+  requireSetting(SESSION_SECRET?.length>=32,'SESSION_SECRET needs at least 32 characters');
+  const uri=clean(MONGO_URI).replace(/^MONGO_URI\s*=\s*/,'').replace(/^["']|["']$/g,'');
+  requireSetting(/^mongodb(\+srv)?:\/\//.test(uri),'MONGO_URI needs a MongoDB connection string');
+  requireSetting(!/[<>]/.test(uri),'Replace the placeholders in MONGO_URI');
+  console.log('Connecting to MongoDB');
+  await mongoose.connect(uri,{serverSelectionTimeoutMS:15000});
+  console.log('MongoDB connected. Initializing collections');
   await Promise.all([Account.init(),Order.init(),Product.init()]);
   if(process.env.SEED_PRODUCTS==='true' && !await Product.exists({})){
     await Product.insertMany([
@@ -132,4 +141,4 @@ async function start(){
   return app.listen(PORT||5000,'0.0.0.0',()=>console.log('AutoHub ready'));
 }
 module.exports={makeApp,start};
-if(require.main===module) start().catch(err=>{console.error('Check environment and MongoDB connectivity:',err.name);process.exit(1)});
+if(require.main===module) start().catch(err=>{console.error('Check environment and MongoDB connectivity:',err.name, String(err.code||'').replace(/[^A-Za-z0-9_]/g,'').slice(0,20));process.exit(1)});
