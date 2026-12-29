@@ -14,9 +14,11 @@ function App() {
   const [orderId, setOrderId] = useState("");
   const [showLogin, setShowLogin] = useState(false);
   const [isSignup, setIsSignup] = useState(false);
-  const [isLoggedIn, setIsLoggedIn] = useState(
-  localStorage.getItem("autohubLoggedIn") === "true"
-);
+  const [user,setUser]=useState(null);
+  const isLoggedIn=!!user;
+  const [saving,setSaving]=useState(false);
+  const [refresh,setRefresh]=useState(0);
+
 const [loginMessage, setLoginMessage] = useState("");
 const [showAdmin, setShowAdmin] = useState(false);
 const [showAddProduct, setShowAddProduct] = useState(false);
@@ -29,63 +31,20 @@ const [showPromotions, setShowPromotions] = useState(false);
 const [showUpdateStatus, setShowUpdateStatus] = useState(false);
 const [orders, setOrders] = useState([]);
 const [customers, setCustomers] = useState([]);
-function updateOrderStatus(index, newStatus) {
-  const updatedOrders = [...orders];
-  updatedOrders[index].status = newStatus;
-  setOrders(updatedOrders);
-  setShowUpdateStatus(false);
-}
-  const [products, setProducts] = useState([
-    {
-      name: "Premium Brake Pads",
-      category: "Brakes",
-      price: "₹1,499",
-      image: "https://images.unsplash.com/photo-1625047509248-ec889cbff17f",
-      alt: "Brake Pads",
-    },
-    {
-      name: "Engine Air Filter",
-      category: "Engine",
-      price: "₹899",
-      image: "https://images.unsplash.com/photo-1619642751034-765dfdf7c58e",
-      alt: "Engine Air Filter",
-    },
-    {
-      name: "Car Battery",
-      category: "Electrical",
-      price: "₹5,499",
-      image: "https://images.unsplash.com/photo-1609091839311-d5365f9ff1c5",
-      alt: "Car Battery",
-    },
-    {
-      name: "LED Headlights",
-      category: "Lighting",
-      price: "₹2,499",
-      image: "https://images.unsplash.com/photo-1542282088-fe8426682b8f",
-      alt: "LED Headlights",
-    },
-  ]);
-useEffect(() => {
-  fetch("http://localhost:5000/api/orders")
-    .then((response) => response.json())
-    .then((data) => {
-      setOrders(data);
-    })
-    .catch((error) => {
-      console.log("Failed to load orders:", error);
-    });
-}, []);
-useEffect(() => {
-  fetch("http://localhost:5000/api/customers")
-    .then((response) => response.json())
-    .then((data) => {
-      setCustomers(data);
-    })
-    .catch((error) => {
-      console.log("Failed to load customers:", error);
-    });
-}, []);
-  function addToCart(name, price) {
+  const [products,setProducts]=useState([]);
+  useEffect(()=>{fetch('/api/session').then(r=>r.json()).then(setUser).catch(()=>setUser(null))},[]);
+  useEffect(()=>{
+    if(!user?.admin||!showAdmin) return;
+    Promise.all(['orders','customers'].map(async key=>{
+      const r=await fetch('/api/'+key);
+      if(!r.ok) throw Error();
+      return r.json()
+    })).then(([o,c])=>{setOrders(o);setCustomers(c)}).catch(()=>{setShowAdmin(false);alert('Sign in again as admin.')})
+  },[user,showAdmin]);
+
+  function addToCart(name,price){
+    const product=products.find(p=>p.name===name);
+    if(!product?.stock) return alert("Out of stock");
     setCartMessage("Added to cart!");
 
     setTimeout(() => {
@@ -103,7 +62,7 @@ useEffect(() => {
     });
   }
 useEffect(() => {
-  fetch("http://localhost:5000/api/products")
+  fetch("/api/products")
     .then((response) => response.json())
     .then((data) => {
       const formattedProducts = data.map((product) => ({
@@ -127,7 +86,7 @@ useEffect(() => {
     .catch((error) => {
       console.log("Failed to load products:", error);
     });
-}, []);
+}, [refresh]);
 
   function increaseQuantity(index) {
     setCart((prevCart) =>
@@ -202,19 +161,16 @@ useEffect(() => {
           <button className="cart" onClick={() => setShowCart((v) => !v)}>
             🛒 Cart <span>{cartCount}</span>
           </button>
-          <button
-  className="admin-btn"
-  onClick={() => setShowAdmin(true)}
->
-  ⚙️ Admin
-</button>
+{user?.admin && <button className="admin-btn" onClick={()=>setShowAdmin(true)}>Admin</button>}
+
 <button
   className="login"
-  onClick={() => {
+  onClick={async () => {
     if (isLoggedIn) {
-      localStorage.removeItem("autohubLoggedIn");
-      setIsLoggedIn(false);
+      const r=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(r.ok) window.location.reload();
     } else {
+
       setShowLogin(true);
       setIsSignup(false);
     }
@@ -225,7 +181,7 @@ useEffect(() => {
         </div>
       </nav>
 {/* ADMIN DASHBOARD */}
-{showAdmin && (
+{user?.admin && showAdmin && (
   <section className="admin-dashboard">
     <div className="admin-container">
 
@@ -413,7 +369,7 @@ useEffect(() => {
           }
 
           try {
-            const response = await fetch("http://localhost:5000/api/products", {
+            const response = await fetch("/api/products", {
               method: "POST",
               headers: {
                 "Content-Type": "application/json"
@@ -539,7 +495,7 @@ useEffect(() => {
     onClick={async () => {
       try {
         const response = await fetch(
-          `http://localhost:5000/api/products/${product._id}`,
+          `/api/products/${product._id}`,
           {
             method: "PUT",
             headers: {
@@ -575,7 +531,7 @@ useEffect(() => {
 
       try {
         const response = await fetch(
-          `http://localhost:5000/api/products/${product._id}`,
+          `/api/products/${product._id}`,
           {
             method: "DELETE"
           }
@@ -646,7 +602,8 @@ useEffect(() => {
   orders.map((order) => (
     <div className="inventory-row" key={order._id}>
       <span>{order.orderId}</span>
-      <span>{order.customer}</span>
+<details><summary>{order.customer}</summary>{order.phone} · {order.address}, {order.city} {order.pinCode}
+{order.items?.map((item,i)=><div key={i}>{item.name} × {item.quantity}</div>)}</details>
       <span>₹{order.amount}</span>
       <span
         className={
@@ -738,8 +695,8 @@ useEffect(() => {
         onClick={async () => {
           try {
             for (const order of orders) {
-              await fetch(
-                `http://localhost:5000/api/orders/${order._id}`,
+              const updated=await fetch(
+                `/api/orders/${order._id}`,
                 {
                   method: "PUT",
                   headers: {
@@ -750,6 +707,7 @@ useEffect(() => {
                   })
                 }
               );
+              if(!updated.ok) throw Error("Update failed");
             }
 
             setShowUpdateStatus(false);
@@ -796,7 +754,7 @@ useEffect(() => {
     <span>{customer.email}</span>
     <span>{customer.orders}</span>
     <span className="stock-available">
-      {customer.status}
+Active
     </span>
   </div>
 ))}
@@ -1016,7 +974,11 @@ useEffect(() => {
 
           <button
             className="checkout-btn"
-            onClick={() => setShowCheckout(true)}
+            disabled={!cart.length} onClick={()=>{
+              if(!user){setShowCart(false);setShowLogin(true);setIsSignup(false);return;}
+              if(user.admin) return alert('Use a customer account for checkout.');
+              setShowCheckout(true);
+            }}
           >
             Proceed to Checkout
           </button>
@@ -1037,7 +999,7 @@ useEffect(() => {
                 <h3>Customer Details</h3>
                 <input type="text" placeholder="Full Name" />
                 <input type="tel" placeholder="Phone Number" />
-                <input type="email" placeholder="Email Address" />
+                <input type="email" value={user?.email||""} readOnly />
                 <textarea placeholder="Delivery Address" rows="4"></textarea>
                 <input type="text" placeholder="City" />
                 <input type="text" placeholder="PIN Code" />
@@ -1068,98 +1030,7 @@ useEffect(() => {
                     </div>
                   </label>
 
-                  <label
-                    className={`payment-option ${
-                      paymentMethod === "UPI" ? "selected" : ""
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment"
-                      value="UPI"
-                      checked={paymentMethod === "UPI"}
-                      onChange={(e) => setPaymentMethod(e.target.value)}
-                    />
-                    <span>📱</span>
-                    <div>
-                      <strong>UPI</strong>
-                      <small>Google Pay, PhonePe, Paytm etc.</small>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`payment-option ${
-                      paymentMethod === "Card" ? "selected" : ""
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment"
-                      value="Card"
-                      checked={paymentMethod === "Card"}
-                      onChange={(e) => setPaymentMethod(e.target.value)}
-                    />
-                    <span>💳</span>
-                    <div>
-                      <strong>Credit / Debit Card</strong>
-                      <small>Secure card payment</small>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`payment-option ${
-                      paymentMethod === "Net Banking" ? "selected" : ""
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment"
-                      value="Net Banking"
-                      checked={paymentMethod === "Net Banking"}
-                      onChange={(e) => setPaymentMethod(e.target.value)}
-                    />
-                    <span>🏦</span>
-                    <div>
-                      <strong>Net Banking</strong>
-                      <small>Pay using your bank account</small>
-                    </div>
-                  </label>
-                </div>
-
-                {paymentMethod === "UPI" && (
-                  <div className="payment-details">
-                    <h4>UPI Payment</h4>
-                    <input type="text" placeholder="Enter UPI ID (e.g. name@upi)" />
-                  </div>
-                )}
-
-                {paymentMethod === "Card" && (
-                  <div className="payment-details">
-                    <h4>Card Details</h4>
-
-                    <input type="text" placeholder="Card Number" maxLength="16" />
-
-                    <div className="card-row">
-                      <input type="text" placeholder="MM/YY" maxLength="5" />
-                      <input type="password" placeholder="CVV" maxLength="3" />
-                    </div>
-                  </div>
-                )}
-
-                {paymentMethod === "Net Banking" && (
-                  <div className="payment-details">
-                    <h4>Select Your Bank</h4>
-
-                    <select>
-                      <option>Select Bank</option>
-                      <option>State Bank of India</option>
-                      <option>HDFC Bank</option>
-                      <option>ICICI Bank</option>
-                      <option>Axis Bank</option>
-                      <option>Punjab National Bank</option>
-                    </select>
-                  </div>
-                )}
+</div>
 
                 {paymentMethod === "COD" && (
                   <div className="cod-message">
@@ -1183,76 +1054,21 @@ useEffect(() => {
 
                 <button
   className="place-order-btn"
+  disabled={saving}
   onClick={async () => {
-    if (!paymentMethod) {
-  alert("Please select a payment method.");
-  return;
-}
-    const newOrderId =
-      "AH" + Math.floor(100000 + Math.random() * 900000);
-
-    const totalAmount = cart.reduce(
-      (total, item) =>
-        total +
-        Number(String(item.price).replace("₹", "")) *
-          item.quantity,
-      0
-    );
-
+    if(saving) return;
+    const fields=Array.from(document.querySelectorAll('.customer-details input,.customer-details textarea'),e=>e.value.trim());
+    const [customer,phone,email,address,city,pinCode]=fields;
+    if(fields.some(v=>!v)||!/^\d{10}$/.test(phone)||!/^\d{6}$/.test(pinCode)) return alert('Complete the delivery details with a 10-digit phone and 6-digit PIN.');
+    setSaving(true);
     try {
-      const response = await fetch(
-        "http://localhost:5000/api/orders",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-  orderId: newOrderId,
-  customer:
-    JSON.parse(localStorage.getItem("autohubUser"))?.fullName ||
-    "Customer",
-  amount: totalAmount,
-  status: "Pending",
-  phone: document.querySelector('input[placeholder="Phone Number"]')?.value || "",
-  email: document.querySelector('input[placeholder="Email Address"]')?.value || "",
-  address: document.querySelector('textarea[placeholder="Delivery Address"]')?.value || "",
-  city: document.querySelector('input[placeholder="City"]')?.value || "",
-  pinCode: document.querySelector('input[placeholder="PIN Code"]')?.value || "",
-  paymentMethod: paymentMethod
-})
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error("Order could not be saved");
-      }
-const loggedInUser = JSON.parse(
-  localStorage.getItem("autohubUser")
-);
-
-if (loggedInUser?.email) {
-  await fetch("http://localhost:5000/api/customers", {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      email: loggedInUser.email,
-      incrementOrders: true
-    })
-  });
-}
-      setOrderId(newOrderId);
+      const items=cart.map(({name,price,quantity})=>({id:products.find(p=>p.name===name)?._id,price,quantity}));
+      const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customer,phone,address,city,pinCode,items})});
+      if(r.status===409) return alert('Stock or price changed. Refresh the page and check your cart.');
+      if(!r.ok) throw Error();
+      setOrderId((await r.json()).orderId);
       setOrderPlaced(true);
-      fetch("http://localhost:5000/api/customers")
-  .then((response) => response.json())
-  .then((data) => {
-    setCustomers(data);
-  })
-  .catch((error) => {
-    console.log("Failed to refresh customers:", error);
-  });
+      setRefresh(v=>v+1);
 
       setCart([]);
       setShowCheckout(false);
@@ -1261,7 +1077,7 @@ if (loggedInUser?.email) {
     } catch (error) {
       console.log(error);
       alert("Order could not be placed. Please try again.");
-    }
+    } finally {setSaving(false)}
   }}
 >
   Place Order
@@ -1297,7 +1113,7 @@ if (loggedInUser?.email) {
             </p>
 
             <p>
-              <strong>Status:</strong> Confirmed ✓
+              <strong>Status:</strong> Pending
             </p>
           </div>
 
@@ -1335,10 +1151,9 @@ if (loggedInUser?.email) {
   />
 )}
 
-
             <input
-  type="email"
-  placeholder="Email Address"
+  type="text" placeholder={isSignup?"Email Address":"Email or admin username"}
+
   id="email"
 />
 
@@ -1354,96 +1169,24 @@ if (loggedInUser?.email) {
     id="confirmPassword"
   />
 )}
-   <button
+{loginMessage && <p role="alert">{loginMessage}</p>}
+<button
   className="login-submit-btn"
   onClick={async () => {
     const email = document.getElementById("email").value;
     const password = document.getElementById("password").value;
+    const fullName=document.getElementById('fullName')?.value;
+    if(isSignup && password!==document.getElementById('confirmPassword').value) return setLoginMessage('Passwords do not match.');
+    if(!email||password.length<10) return setLoginMessage('Enter your login and a password of at least 10 characters.');
+    try{
+      const r=await fetch(isSignup?'/api/signup':'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,fullName})});
+      if(!r.ok) return setLoginMessage(r.status===429?'Too many attempts. Try later.':isSignup?'Check your details or try logging in.':'Invalid login.');
+      const account=await r.json();
+      setUser(account);setShowLogin(false);setLoginMessage('');
+      if(account.admin) setShowAdmin(true);
+      else if(cart.length) setShowCart(true);
+    }catch{setLoginMessage('Connection failed. Try again.')}
 
-    if (!email || !password) {
-      setLoginMessage("Please enter email and password.");
-      return;
-    }
-
-    if (isSignup) {
-      const fullName = document.getElementById("fullName").value;
-      const confirmPassword =
-        document.getElementById("confirmPassword").value;
-
-      if (!fullName || !confirmPassword) {
-        setLoginMessage("Please fill all fields.");
-        return;
-      }
-
-      if (password !== confirmPassword) {
-        setLoginMessage("Passwords do not match.");
-        return;
-      }
-
-      try {
-        const response = await fetch(
-          "http://localhost:5000/api/customers",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              name: fullName,
-              email: email,
-              orders: 0,
-              status: "Active"
-            })
-          }
-        );
-
-        if (!response.ok) {
-          throw new Error("Customer could not be saved");
-        }
-
-        localStorage.setItem(
-          "autohubUser",
-          JSON.stringify({
-            fullName,
-            email,
-            password
-          })
-        );
-
-        localStorage.setItem("autohubLoggedIn", "true");
-
-        setIsLoggedIn(true);
-        setLoginMessage("Account created successfully! 🎉");
-
-      } catch (error) {
-        console.log(error);
-        setLoginMessage("Account could not be created.");
-        return;
-      }
-
-    } else {
-      const savedUser = JSON.parse(
-        localStorage.getItem("autohubUser")
-      );
-
-      if (
-        savedUser &&
-        savedUser.email === email &&
-        savedUser.password === password
-      ) {
-        localStorage.setItem("autohubLoggedIn", "true");
-        setIsLoggedIn(true);
-        setLoginMessage("Login successful! Welcome to AutoHub.");
-      } else {
-        setLoginMessage("Invalid email or password.");
-        return;
-      }
-    }
-
-    setTimeout(() => {
-      setShowLogin(false);
-      setLoginMessage("");
-    }, 1500);
   }}
 >
   {isSignup ? "Create Account" : "Login"}
